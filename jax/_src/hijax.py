@@ -378,6 +378,7 @@ class VJPHiPrimitive:
     self.in_avals_flat, self.in_tree = tree_flatten(self.in_avals)
     self.out_avals_flat, self.out_tree = tree_flatten(self.out_aval)
     self.__dict__.update(self.params)
+    self.check(*self.in_avals)
 
   # Operation implementation in terms of lojax primitives
   def expand(self, *args):
@@ -390,7 +391,8 @@ class VJPHiPrimitive:
 
   def vjp_bwd(self, res, outgrad, *arg_accums):
     args_grad = self.vjp_bwd_retval(res, outgrad)
-    tree_map(lambda acc, leaf_grad: acc.accum(leaf_grad), arg_accums, args_grad)
+    maybe_accum = lambda acc, v: isinstance(acc, ad.GradAccum) and acc.accum(v)
+    tree_map(maybe_accum, arg_accums, args_grad)
 
   def vjp_bwd_retval(self, res, outgrad):
     # Classic API: returns values instead of using accumulators
@@ -528,6 +530,14 @@ call_hi_primitive_p.is_high = lambda *args, _prim: True  # type: ignore
 @call_hi_primitive_p.def_abstract_eval
 def _call_hi_primitive_abstract_eval(*_args, _prim):
   return _prim.out_avals_flat
+
+def _call_hi_primitive_typecheck(_ctx_factory, *in_atoms_flat, _prim):
+  in_avals = [x.aval for x in in_atoms_flat]
+  if not all(map(core.typematch, in_avals, _prim.in_avals_flat)):
+    raise TypeError(f"input type mismatch for {_prim}")
+  _prim.check()
+  return _prim.out_avals_flat, set()
+core.custom_typechecks[call_hi_primitive_p] = _call_hi_primitive_typecheck
 
 def _call_hi_primitive_staging(trace, source_info, *args_flat, _prim):
   trace.frame.is_high = True
@@ -719,6 +729,12 @@ class CustomVJPTraced(VJPHiPrimitive):
     in_dims_flat = self.in_tree.flatten_up_to(in_dims)
     _, out_dims = batching.batch_jaxpr2(self.traced.jaxpr, axis_data, tuple(in_dims_flat))  # type: ignore
     return tree_unflatten(self.out_tree, out_dims)
+
+  def check(self, *_):
+    effs = self.traced.jaxpr.effects
+    disallowed = effects.custom_derivatives_allowed_effects.filter_not_in(effs)
+    if disallowed:
+      raise NotImplementedError(f'Effects not supported in `custom_jvp`: {disallowed}')
 
 def _vjp_primal_fwd_tree_mismatch_err(self, tree):
   return (f"Custom VJP fwd rule {self.fwd.__name__} for function {self.traced.fun_name} "  # type: ignore
