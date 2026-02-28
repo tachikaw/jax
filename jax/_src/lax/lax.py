@@ -6024,6 +6024,13 @@ def _ragged_dot_general_jvp_rule(
 
   return primal_out, tangent_out
 
+# TODO(rdyro): Remove this flag once we merge the new style in C++.
+ALLOW_BASIC_RAGGED_DOT_FALLBACK = config.bool_state(
+    'allow_basic_ragged_dot_fallback',
+    True,
+    'Whether to use the old-style fallback to the basic ragged dot case via '
+    'the Python interface for ragged_dot_general on TPU.'
+)
 
 def _ragged_dot_general_transpose_rule(
     ct,
@@ -6062,6 +6069,10 @@ def _ragged_dot_general_transpose_rule(
       and y_ndim == 3
       and ragged_dot_dimension_numbers == _BASIC_RAGGED_DOT_DIMENSION_NUMBERS
   )
+  # in preparation for not having to rely on this mode, we disable it behind a
+  # flag
+  _is_basic_ragged_dot = (_is_basic_ragged_dot
+                          and ALLOW_BASIC_RAGGED_DOT_FALLBACK.value)
 
   def grad_x_dims():
     match mode:
