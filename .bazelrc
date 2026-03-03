@@ -463,8 +463,6 @@ build:rocm_single_gpu --run_under=//build/rocm:parallel_gpu_pytest
 build:rocm_multi_gpu --run_under=//build/rocm:parallel_gpu_pytest
 
 build:rocm_pytest --run_under=//build/rocm:parallel_gpu_pytest
-test:rocm_pytest --test_arg=-m
-test:rocm_pytest --test_arg="not mosaic_gpu"
 
 # #############################################################################
 # Cross-compile config options below. Native RBE support does not exist for

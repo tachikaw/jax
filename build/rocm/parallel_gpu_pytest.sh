@@ -141,11 +141,6 @@ parse_pytest_args() {
       PASSTHRU_ARGS+=("$arg")
     fi
   done
-
-  # Default to skipping Mosaic GPU tests on ROCm unless explicitly overridden.
-  if ! $saw_marker; then
-    PYTEST_ARGS+=("-m" "not mosaic_gpu")
-  fi
 }
 
 run_pytest() {
