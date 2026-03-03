@@ -21,13 +21,16 @@
 #
 # Exports:
 #   ROCM_TAG_FILTERS: Bazel tag filter string.
-#   ROCM_PYTEST_MARKER_EXPR: Pytest marker expression to pass via -m.
+#   ROCM_PYTEST_MARKER_EXPR: Optional pytest marker expression to pass via `-m`.
+#     When unset/empty, pytest will collect all tests and rely on `conftest.py`
+#     to mark Mosaic GPU tests and skip them on ROCm (so CI reports explicit
+#     SKIPPED instead of deselection).
 #   ROCM_LOCAL_TEST_JOBS: Optional Bazel concurrency cap for tests. If unset,
 #     the caller can pass Bazel flags like --test_jobs=N / --local_test_jobs=N
 #     explicitly. For multiaccelerator runs we default to 1 unless overridden.
 set -euo pipefail
 
-: "${ROCM_PYTEST_MARKER_EXPR:=not mosaic_gpu}"
+: "${ROCM_PYTEST_MARKER_EXPR:=}"
 : "${ROCM_LOCAL_TEST_JOBS:=}"
 
 ROCM_TAG_FILTERS="jax_test_gpu,-config-cuda-only,-manual"
