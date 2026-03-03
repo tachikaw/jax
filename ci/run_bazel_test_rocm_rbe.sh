@@ -38,7 +38,7 @@ BAZEL_ARGS=(
     --config=rocm_pytest
     --repo_env=HERMETIC_PYTHON_VERSION="$JAXCI_HERMETIC_PYTHON_VERSION"
     --test_env=XLA_PYTHON_CLIENT_ALLOCATOR=platform
-    --test_output=errors
+    --test_output=streamed
     --test_env=TF_CPP_MIN_LOG_LEVEL=0
     --test_env=JAX_EXCLUDE_TEST_TARGETS=PmapTest.testSizeOverflow
     --build_tag_filters="${TAG_FILTERS}"
