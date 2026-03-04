@@ -37,6 +37,7 @@ on:
         required: false
         default: 'no'
         type: string
+  pull_request:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
