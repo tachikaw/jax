@@ -72,11 +72,6 @@ jobs:
             wget \
             zip \
             zstd
-      - name: Install Google Cloud SDK
-        run: |
-          echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" | tee -a /etc/apt/sources.list.d/google-cloud-sdk.list
-          curl https://packages.cloud.google.com/apt/doc/apt-key.gpg | apt-key --keyring /usr/share/keyrings/cloud.google.gpg add -
-          apt update && apt install -y google-cloud-cli
 
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -88,11 +83,6 @@ jobs:
           path: numpy
           submodules: true
           persist-credentials: false
-
-      - name: Get year & week number
-        id: get-date
-        run: echo "date=$(/bin/date "+%Y-%U")" >> $GITHUB_OUTPUT
-        shell: bash -l {0}
 
       - name: Restore cached TSAN CPython ${{ matrix.python-version }}
         id: cache-cpython-tsan-restore
@@ -109,43 +99,6 @@ jobs:
           path: cpython
           ref: ${{ matrix.github_branch }}
           persist-credentials: false
-
-
-      - name: Build TSAN CPython ${{ matrix.python-version }}
-        if: steps.cache-cpython-tsan-restore.outputs.cache-hit != 'true'
-        run: |
-          cd cpython
-          mkdir ${GITHUB_WORKSPACE}/cpython-tsan
-          CC=clang-18 CXX=clang++-18 CFLAGS=" -O0 -g" CXXFLAGS="-stdlib=libc++" ./configure --prefix ${GITHUB_WORKSPACE}/cpython-tsan --disable-gil --with-thread-sanitizer --with-mimalloc
-          make -j64
-          make install -j64
-          # Check whether free-threading mode is enabled
-          PYTHON_GIL=0 ${GITHUB_WORKSPACE}/cpython-tsan/bin/python3 -c "import sys; assert not sys._is_gil_enabled()"
-
-          # Create archive to be used with bazel as hermetic python:
-          cd ${GITHUB_WORKSPACE} && tar -czpf python-tsan.tgz cpython-tsan
-
-      - name: Save TSAN CPython ${{ matrix.python-version }}
-        id: cache-cpython-tsan-save
-        if: steps.cache-cpython-tsan-restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
-        with:
-          path: |
-            ./python-tsan.tgz
-          key: ${{ runner.os }}-cpython-tsan-${{ matrix.python-version }}-${{ steps.get-date.outputs.date }}
-
-      # Upload the Python tarball to GCS so RBE can access it.
-      - name: Upload TSAN CPython to GCS
-        run: |
-          GCS_DEST="gs://general-ml-ci-transient/jax-github-actions/jax/${GITHUB_WORKFLOW}/${{ github.run_number }}/${{ github.run_attempt }}"
-          echo "Uploading python-tsan.tgz to $GCS_DEST"
-          gcloud storage cp python-tsan.tgz "$GCS_DEST/"
-
-          # Output the HTTP URL for Bazel
-          BASE_URL="https://storage.googleapis.com/general-ml-ci-transient/jax-github-actions/jax/${GITHUB_WORKFLOW}/${{ github.run_number }}/${{ github.run_attempt }}/python-tsan.tgz"
-          # URL-encode the path (handles spaces in workflow name)
-          PUBLIC_URL=$(python3 -c "import urllib.parse; print(urllib.parse.quote('${BASE_URL}', safe=':/'))")
-          echo "HERMETIC_PYTHON_URL=$PUBLIC_URL" >> $GITHUB_ENV
 
       # --- Condtional NumPy steps for pre-release Python ---
 
@@ -179,7 +132,8 @@ jobs:
           python3 -m pip install uv~=0.5.30
           python3 -m uv pip install -r requirements/build_requirements.txt
 
-          CC=clang-18 CXX=clang++-18 python3 -m pip wheel --wheel-dir dist -v . --no-build-isolation -Csetup-args=-Db_sanitize=thread -Csetup-args=-Dbuildtype=debugoptimized
+          CC=clang-18 CXX=clang++-18 \
+            python3 -m pip wheel --wheel-dir dist -v . --no-build-isolation -Csetup-args=-Db_sanitize=thread -Csetup-args=-Dbuildtype=debugoptimized
 
           # Create simple index and copy the wheel
           mkdir -p ${GITHUB_WORKSPACE}/wheelhouse/numpy
@@ -226,47 +180,17 @@ jobs:
           set -x
           cd jax
 
-          # Calculate SHA256 of the Python tarball
-          export PYTHON_SHA256=($(sha256sum ${GITHUB_WORKSPACE}/python-tsan.tgz | awk '{ print $1 }'))
-          echo "Python sha256: ${PYTHON_SHA256}"
-          echo "Python URL: $HERMETIC_PYTHON_URL"
-
-          # Configure Bazel
-          python3 build/build.py build --configure_only \
-            --python_version=${{ matrix.python-version }}-ft \
-            --bazel_options=--repo_env=HERMETIC_PYTHON_URL="${HERMETIC_PYTHON_URL}" \
-            --bazel_options=--repo_env=HERMETIC_PYTHON_SHA256=${PYTHON_SHA256} \
-            --bazel_options=--repo_env=HERMETIC_PYTHON_PREFIX="cpython-tsan/" \
-            --bazel_options=--color=yes \
-            --bazel_options=--copt=-fsanitize=thread \
-            --bazel_options=--linkopt="-fsanitize=thread" \
-            --bazel_options=--copt=-g
-
-          mkdir -p dist
-
-          # Copy custom Numpy wheel only if using 3.15 (and if it exists)
-          if [ "${{ matrix.python-version }}" == "3.15" ]; then
-            ls ${GITHUB_WORKSPACE}/wheelhouse/numpy/*.whl || exit 1
-            cp -v ${GITHUB_WORKSPACE}/wheelhouse/numpy/*.whl dist/
-
-            # Patch requirements lock to use TSAN-instrumented NumPy
-            sed -i "s|--extra-index-url.*|--extra-index-url file://${GITHUB_WORKSPACE}/wheelhouse/|" build/${{ matrix.requirements_lock_name }}.txt
-          fi
-
           echo "JAX_NUM_GENERATED_CASES=$JAX_NUM_GENERATED_CASES"
           echo "JAX_ENABLE_X64=$JAX_ENABLE_X64"
           echo "JAX_SKIP_SLOW_TESTS=$JAX_SKIP_SLOW_TESTS"
 
-
-          # Check python version
-          python_version="${{ matrix.python-version }}"
-          bazel run --config=rbe_linux_x86_64 --@rules_python//python/config_settings:py_freethreaded="yes" @python_${python_version//./_}_host//:python -- -VV
-
-          # Check numpy version
-          bazel cquery @pypi_numpy//:* | grep whl
-
           # Build JAX and run tests
           bazel test \
+              --python_version=${{ matrix.python-version }}-ft \
+              --repo_env=HERMETIC_PYTHON_URL="https://storage.googleapis.com/ml-sysroot-testing/python/cpython-3.14.x-tsan-shared-linux-x86_64-llvm-18.1.8.tar.gz" \
+              --repo_env=HERMETIC_PYTHON_SHA256=6c31c748209aa6a198ed7187a3e5529f45f26cf204c417c5d4a7a80c2a15c348 \
+              --repo_env=HERMETIC_PYTHON_PREFIX="cpython-3.14.x-tsan-shared-linux-x86_64-llvm-18.1.8/" \
+              --verbose_failures \
               --test_env=JAX_NUM_GENERATED_CASES=$JAX_NUM_GENERATED_CASES \
               --test_env=JAX_ENABLE_X64=$JAX_ENABLE_X64 \
               --test_env=JAX_SKIP_SLOW_TESTS=$JAX_SKIP_SLOW_TESTS \
@@ -277,6 +201,7 @@ jobs:
               --test_output=errors \
               --test_timeout=1800 \
               --config=rbe_linux_x86_64 \
+              --config=tsan \
               --test_tag_filters=-notsan \
               --run_under=//tests/config:oss_tsan_wrapper_sh \
               //tests:cpu_tests

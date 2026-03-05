@@ -243,6 +243,12 @@ common:asan --copt -DADDRESS_SANITIZER
 common:asan --copt -O1
 common:asan --copt -g
 
+# TSan works only for Linux x86_64
+common:tsan --features=tsan
+common:tsan --strip=never
+common:tsan --copt=-g
+common:tsan --copt=-Wno-unused-command-line-argument
+
 # #############################################################################
 # Cache options below.
 # #############################################################################
