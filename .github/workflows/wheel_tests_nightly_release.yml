@@ -37,6 +37,7 @@ on:
         required: false
         default: 'no'
         type: string
+  pull_request:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
@@ -173,6 +174,10 @@ jobs:
       clone_main_xla: 0
 
   run-pytest-rocm:
+    permissions:
+      id-token: write
+      contents: read
+      actions: read
     uses: ./.github/workflows/pytest_rocm.yml
     strategy:
         fail-fast: false # don't cancel all jobs on failure
