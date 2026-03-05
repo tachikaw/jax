@@ -18,6 +18,7 @@ permissions: {}
 env:
   UV_DEFAULT_INDEX: "https://us-python.pkg.dev/ml-oss-artifacts-published/pypi-mirror/simple"
   PIP_INDEX_URL: "https://us-python.pkg.dev/ml-oss-artifacts-published/pypi-mirror/simple"
+  JAXCI_CLONE_MAIN_XLA: 1
 
 jobs:
   asan:
@@ -81,8 +82,7 @@ jobs:
           python build/build.py build --wheels=jaxlib --verbose \
             --bazel_options=--color=yes \
             --bazel_options=--config=asan
-          uv pip install dist/jaxlib-*.whl \
-            -e .
+          uv pip install dist/jaxlib-*.whl -e .
       - name: Run tests
         env:
           ASAN_OPTIONS: detect_leaks=0
