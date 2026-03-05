@@ -239,9 +239,35 @@ struct MemRefSliceFoldConstantDynamicDim
   }
 };
 
+struct MemRefSliceFoldIdentity : public OpRewritePattern<MemRefSliceOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  LogicalResult matchAndRewrite(MemRefSliceOp op,
+                                PatternRewriter& rewriter) const override {
+    if (!op.getDynamicSizes().empty()) {
+      return failure();
+    }
+    auto source_type = op.getMemRef().getType();
+    auto result_type = op.getType();
+    if (source_type != result_type) {
+      return failure();
+    }
+    for (Value idx : op.getBaseIdx()) {
+      APInt constant_value;
+      if (!matchPattern(idx, m_ConstantInt(&constant_value)) ||
+          constant_value != 0) {
+        return failure();
+      }
+    }
+    rewriter.replaceOp(op, op.getMemRef());
+    return success();
+  }
+};
+
 void MemRefSliceOp::getCanonicalizationPatterns(RewritePatternSet& results,
                                                 MLIRContext* context) {
-  results.add<MemRefSliceFoldConstantDynamicDim>(context);
+  results.add<MemRefSliceFoldConstantDynamicDim, MemRefSliceFoldIdentity>(
+      context);
 }
 
 LogicalResult MemRefSqueezeOp::verify() {
